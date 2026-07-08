@@ -1,4 +1,7 @@
+import os
 from pathlib import Path
+
+os.environ["DATABASE_PATH"] = "data/test-finally.sqlite3"
 
 from fastapi.testclient import TestClient
 
@@ -10,7 +13,7 @@ client = TestClient(app)
 
 
 def setup_module() -> None:
-    db_path = Path("data/finally.sqlite3")
+    db_path = Path("data/test-finally.sqlite3")
     if db_path.exists():
         db_path.unlink()
     init_db()
