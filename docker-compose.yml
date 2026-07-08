@@ -6,6 +6,11 @@ services:
     environment:
       - DATABASE_PATH=/app/data/finally.sqlite3
       - MARKET_DATA_PROVIDER=auto
+      - POLYGON_API_KEY=${POLYGON_API_KEY:-}
+      - MASSIVE_API_KEY=${MASSIVE_API_KEY:-}
+      - ASSISTANT_PROVIDER=${ASSISTANT_PROVIDER:-auto}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-openai/gpt-4o-mini}
     volumes:
       - finally-data:/app/data
   frontend:

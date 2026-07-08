@@ -1,9 +1,13 @@
 import sqlite3
+from threading import RLock
 
 from fastapi import HTTPException, status
 
 from .market_data import quote_for
 from .seed import SYMBOL_NAMES, ensure_user_defaults
+
+
+WRITE_LOCK = RLock()
 
 
 def user_by_email(conn: sqlite3.Connection, email: str) -> sqlite3.Row | None:
@@ -36,19 +40,20 @@ def update_settings(
 ) -> dict:
     current = get_settings_row(conn, user_id)
     provider = data_provider or current["data_provider"]
-    if provider not in {"auto", "stooq", "simulated"}:
+    if provider not in {"auto", "polygon", "massive", "stooq", "simulated"}:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid data provider")
     auto_trade = (
         int(assistant_auto_trade) if assistant_auto_trade is not None else current["assistant_auto_trade"]
     )
-    conn.execute(
-        """
-        UPDATE settings
-        SET assistant_auto_trade = ?, data_provider = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = ?
-        """,
-        (auto_trade, provider, user_id),
-    )
+    with WRITE_LOCK:
+        conn.execute(
+            """
+            UPDATE settings
+            SET assistant_auto_trade = ?, data_provider = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?
+            """,
+            (auto_trade, provider, user_id),
+        )
     return settings_out(get_settings_row(conn, user_id))
 
 
@@ -66,14 +71,15 @@ def add_watchlist_symbol(conn: sqlite3.Connection, symbol: str, name: str | None
     if not symbol or not symbol.replace(".", "").isalnum() or len(symbol) > 8:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid symbol")
     next_order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM watchlist_symbols").fetchone()[0]
-    conn.execute(
-        """
-        INSERT INTO watchlist_symbols (symbol, name, sort_order)
-        VALUES (?, ?, ?)
-        ON CONFLICT(symbol) DO UPDATE SET name = excluded.name
-        """,
-        (symbol, name or symbol_name(symbol), next_order),
-    )
+    with WRITE_LOCK:
+        conn.execute(
+            """
+            INSERT INTO watchlist_symbols (symbol, name, sort_order)
+            VALUES (?, ?, ?)
+            ON CONFLICT(symbol) DO UPDATE SET name = excluded.name
+            """,
+            (symbol, name or symbol_name(symbol), next_order),
+        )
     return {"symbol": symbol, "name": name or symbol_name(symbol)}
 
 
@@ -81,18 +87,19 @@ async def refresh_quotes(conn: sqlite3.Connection, provider: str) -> list[dict]:
     quotes = []
     for row in watchlist(conn):
         quote = await quote_for(row["symbol"], row["name"], provider)
-        conn.execute(
-            """
-            INSERT INTO quotes (symbol, price, previous_close, source, updated_at)
-            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON CONFLICT(symbol) DO UPDATE SET
-                price = excluded.price,
-                previous_close = excluded.previous_close,
-                source = excluded.source,
-                updated_at = CURRENT_TIMESTAMP
-            """,
-            (quote["symbol"], quote["price"], quote["previous_close"], quote["source"]),
-        )
+        with WRITE_LOCK:
+            conn.execute(
+                """
+                INSERT INTO quotes (symbol, price, previous_close, source, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(symbol) DO UPDATE SET
+                    price = excluded.price,
+                    previous_close = excluded.previous_close,
+                    source = excluded.source,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (quote["symbol"], quote["price"], quote["previous_close"], quote["source"]),
+            )
         change = quote["price"] - quote["previous_close"]
         quote["change"] = round(change, 2)
         quote["change_percent"] = round(change / quote["previous_close"] * 100, 2)
@@ -184,65 +191,66 @@ def list_trades(conn: sqlite3.Connection, user_id: int) -> list[dict]:
 
 
 def execute_trade(conn: sqlite3.Connection, user_id: int, symbol: str, side: str, quantity: float) -> dict:
-    symbol = symbol.upper()
-    side = side.lower()
-    if side not in {"buy", "sell"}:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Side must be buy or sell")
-    watch = conn.execute("SELECT * FROM watchlist_symbols WHERE symbol = ?", (symbol,)).fetchone()
-    if not watch:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown symbol")
-    account = account_row(conn, user_id)
-    quote = latest_quote_map(conn).get(symbol)
-    if not quote:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Quote not loaded")
-    price = float(quote["price"])
-    notional = round(price * quantity, 2)
-    holding = conn.execute(
-        "SELECT * FROM holdings WHERE account_id = ? AND symbol = ?", (account["id"], symbol)
-    ).fetchone()
+    with WRITE_LOCK:
+        symbol = symbol.upper()
+        side = side.lower()
+        if side not in {"buy", "sell"}:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Side must be buy or sell")
+        watch = conn.execute("SELECT * FROM watchlist_symbols WHERE symbol = ?", (symbol,)).fetchone()
+        if not watch:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown symbol")
+        account = account_row(conn, user_id)
+        quote = latest_quote_map(conn).get(symbol)
+        if not quote:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Quote not loaded")
+        price = float(quote["price"])
+        notional = round(price * quantity, 2)
+        holding = conn.execute(
+            "SELECT * FROM holdings WHERE account_id = ? AND symbol = ?", (account["id"], symbol)
+        ).fetchone()
 
-    if side == "buy":
-        if float(account["cash"]) < notional:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Insufficient cash")
-        current_qty = float(holding["quantity"]) if holding else 0.0
-        current_cost = float(holding["average_cost"]) if holding else 0.0
-        next_qty = current_qty + quantity
-        next_cost = ((current_qty * current_cost) + notional) / next_qty
-        conn.execute(
-            "UPDATE portfolio_accounts SET cash = cash - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (notional, account["id"]),
-        )
-        conn.execute(
+        if side == "buy":
+            if float(account["cash"]) < notional:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Insufficient cash")
+            current_qty = float(holding["quantity"]) if holding else 0.0
+            current_cost = float(holding["average_cost"]) if holding else 0.0
+            next_qty = current_qty + quantity
+            next_cost = ((current_qty * current_cost) + notional) / next_qty
+            conn.execute(
+                "UPDATE portfolio_accounts SET cash = cash - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (notional, account["id"]),
+            )
+            conn.execute(
+                """
+                INSERT INTO holdings (account_id, symbol, quantity, average_cost)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(account_id, symbol) DO UPDATE SET
+                    quantity = excluded.quantity,
+                    average_cost = excluded.average_cost
+                """,
+                (account["id"], symbol, next_qty, next_cost),
+            )
+        else:
+            current_qty = float(holding["quantity"]) if holding else 0.0
+            if current_qty < quantity:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Insufficient shares")
+            next_qty = current_qty - quantity
+            conn.execute(
+                "UPDATE portfolio_accounts SET cash = cash + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (notional, account["id"]),
+            )
+            conn.execute(
+                "UPDATE holdings SET quantity = ? WHERE account_id = ? AND symbol = ?",
+                (next_qty, account["id"], symbol),
+            )
+        cursor = conn.execute(
             """
-            INSERT INTO holdings (account_id, symbol, quantity, average_cost)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(account_id, symbol) DO UPDATE SET
-                quantity = excluded.quantity,
-                average_cost = excluded.average_cost
+            INSERT INTO trades (account_id, symbol, side, quantity, price, notional)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (account["id"], symbol, next_qty, next_cost),
+            (account["id"], symbol, side, quantity, price, notional),
         )
-    else:
-        current_qty = float(holding["quantity"]) if holding else 0.0
-        if current_qty < quantity:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Insufficient shares")
-        next_qty = current_qty - quantity
-        conn.execute(
-            "UPDATE portfolio_accounts SET cash = cash + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-            (notional, account["id"]),
-        )
-        conn.execute(
-            "UPDATE holdings SET quantity = ? WHERE account_id = ? AND symbol = ?",
-            (next_qty, account["id"], symbol),
-        )
-    cursor = conn.execute(
-        """
-        INSERT INTO trades (account_id, symbol, side, quantity, price, notional)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (account["id"], symbol, side, quantity, price, notional),
-    )
-    return trade_to_out(conn.execute("SELECT * FROM trades WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        return trade_to_out(conn.execute("SELECT * FROM trades WHERE id = ?", (cursor.lastrowid,)).fetchone())
 
 
 def pending_actions(conn: sqlite3.Connection, user_id: int) -> list[dict]:

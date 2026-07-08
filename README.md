@@ -9,8 +9,9 @@ FiNALLY, or Finance Ally, provides a local trading terminal with simple auth, SS
 - Live price streaming over Server-Sent Events with green/red row flashes.
 - Simulated portfolio with $10k starting cash, market orders, and instant fills.
 - Portfolio heat map, P&L chart, positions, and recent trades.
-- Assistant chat for portfolio summaries, trade proposals, and watchlist updates.
+- Assistant chat for portfolio summaries, rebalancing suggestions, trade proposals, and watchlist updates.
 - Manual watchlist ticker entry plus assistant-driven watchlist additions.
+- Optional Polygon/Massive market data and OpenRouter assistant integration through local environment variables.
 - Dark terminal aesthetic inspired by data-dense finance workstations.
 
 ## Local Development
@@ -40,7 +41,30 @@ Convenience scripts are in `scripts/`.
 
 ## Market Data
 
-The backend tries a public quote provider when configured with `MARKET_DATA_PROVIDER=auto` or `stooq`. If public data is unavailable, it falls back to deterministic simulated prices so the workstation remains usable offline. The SSE stream uses lightweight quote ticks for live UI movement without persisting every tick to SQLite.
+The backend can use Polygon/Massive when `POLYGON_API_KEY` or `MASSIVE_API_KEY` is present. `MARKET_DATA_PROVIDER=auto` tries Polygon/Massive first, then Stooq, then deterministic simulation. Explicit provider values are `polygon`, `massive`, `stooq`, and `simulated`.
+
+The SSE stream uses lightweight quote ticks for live UI movement without persisting every tick to SQLite.
+
+## Assistant
+
+Set `OPENROUTER_API_KEY` and optionally `OPENROUTER_MODEL` to enable the real LLM-backed assistant. Without those values, the app uses a local structured fallback that supports summaries, explicit buy/sell actions, watchlist additions, and simple rebalancing suggestions.
+
+## Tests
+
+Backend:
+
+```bash
+cd backend
+poetry run pytest
+```
+
+Frontend build and E2E:
+
+```bash
+cd frontend
+npm run build
+npm run test:e2e
+```
 
 ## Disclaimer
 

@@ -5,6 +5,8 @@ from io import StringIO
 
 import httpx
 
+from .config import get_settings
+
 STOOQ_SYMBOLS = {
     "BRK.B": "brk-b.us",
 }
@@ -22,9 +24,17 @@ BASE_PRICES = {
     "AVGO": 274.3,
 }
 
+POLYGON_SYMBOLS = {
+    "BRK.B": "BRK.B",
+}
+
 
 def stooq_symbol(symbol: str) -> str:
     return STOOQ_SYMBOLS.get(symbol.upper(), f"{symbol.lower()}.us")
+
+
+def polygon_symbol(symbol: str) -> str:
+    return POLYGON_SYMBOLS.get(symbol.upper(), symbol.upper())
 
 
 def simulated_quote(symbol: str, name: str) -> dict:
@@ -86,7 +96,48 @@ async def stooq_quote(symbol: str, name: str) -> dict | None:
     }
 
 
+async def polygon_quote(symbol: str, name: str) -> dict | None:
+    settings = get_settings()
+    api_key = settings.polygon_api_key or settings.massive_api_key
+    if not api_key:
+        return None
+    ticker = polygon_symbol(symbol)
+    url = f"https://api.polygon.io/v2/aggs/ticker/{ticker}/prev"
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            response = await client.get(
+                url,
+                params={"adjusted": "true", "apiKey": api_key},
+            )
+            response.raise_for_status()
+    except Exception:
+        return None
+    payload = response.json()
+    rows = payload.get("results") or []
+    if not rows:
+        return None
+    row = rows[0]
+    price = float(row.get("c") or row.get("vw") or 0)
+    previous = float(row.get("o") or price)
+    if price <= 0:
+        return None
+    return {
+        "symbol": symbol,
+        "name": name,
+        "price": round(price, 2),
+        "previous_close": round(previous, 2),
+        "source": "polygon",
+        "updated_at": datetime.now(UTC).isoformat(),
+        "history": simulated_history(symbol, round(price, 2)),
+    }
+
+
 async def quote_for(symbol: str, name: str, provider: str) -> dict:
+    provider = provider.lower()
+    if provider in {"auto", "polygon", "massive"}:
+        quote = await polygon_quote(symbol, name)
+        if quote:
+            return quote
     if provider in {"auto", "stooq"}:
         quote = await stooq_quote(symbol, name)
         if quote:

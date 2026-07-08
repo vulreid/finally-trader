@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 os.environ["DATABASE_PATH"] = "data/test-finally.sqlite3"
+os.environ["ASSISTANT_PROVIDER"] = "local"
 
 from fastapi.testclient import TestClient
 
@@ -90,6 +91,15 @@ def test_assistant_can_add_watchlist_symbol() -> None:
     assert confirmed.status_code == 200
     workstation = client.get("/api/workstation", headers=headers).json()
     assert any(quote["symbol"] == "V" for quote in workstation["quotes"])
+
+
+def test_assistant_can_suggest_rebalance_action() -> None:
+    headers = auth_headers()
+    response = client.post("/api/assistant", headers=headers, json={"message": "please suggest a rebalance"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert "rebalance" in payload["reply"].lower() or "cash" in payload["reply"].lower()
+    assert all(action["action_type"] == "trade" for action in payload["actions"])
 
 
 def test_auto_trade_setting_executes_assistant_trade() -> None:

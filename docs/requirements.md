@@ -12,6 +12,8 @@ Build a polished local-first AI trading workstation inspired by Week 3 of the co
 - Assistant trade actions require confirmation by default.
 - A settings toggle may allow assistant trade auto-execution.
 - Prefer public real market data where feasible; fall back to deterministic simulation.
+- Use Polygon/Massive market data when a key is configured.
+- Use OpenRouter for the assistant when a key/model are configured.
 - Seed a sensible large-cap US watchlist.
 
 ## MVP Scope
@@ -35,14 +37,18 @@ Build a polished local-first AI trading workstation inspired by Week 3 of the co
 - Assistant chat:
   - summarizes portfolio;
   - answers simple allocation questions;
+  - gives simple rebalancing/advice proposals;
   - proposes buy/sell actions from user text;
   - proposes watchlist additions from user text;
+  - uses OpenRouter structured output when configured;
+  - falls back to deterministic local structured actions when not configured;
   - applies actions only after confirmation unless auto-execution is enabled.
 - Settings:
   - assistant auto-trade toggle;
   - starting cash persisted on account creation;
   - preferred data provider.
 - Docker support and local dev scripts.
+- Playwright E2E coverage for live dashboard, SSE ticks, watchlist updates, trades, and assistant summary.
 
 ## Non-Goals
 

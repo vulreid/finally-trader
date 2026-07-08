@@ -161,7 +161,8 @@ export default function App() {
   async function handleAddWatchlist(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!token) return;
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const symbol = String(form.get("symbol") ?? "").trim().toUpperCase();
     if (!symbol) return;
     setLoading(true);
@@ -170,7 +171,7 @@ export default function App() {
       await refresh();
       setSelectedSymbol(symbol);
       setNotice(`${symbol} added to the watchlist.`);
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not add ticker.");
     } finally {
@@ -545,12 +546,14 @@ function AssistantPanel({
           onChange={(event) => void onSettings(workstation.settings.assistant_auto_trade, event.target.value)}
         >
           <option value="auto">auto</option>
+          <option value="polygon">polygon</option>
+          <option value="massive">massive</option>
           <option value="stooq">stooq</option>
           <option value="simulated">simulated</option>
         </select>
       </div>
       <form onSubmit={submit} className="assistant-form">
-        <input value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Summarize allocation, buy 1 NVDA, sell 2 AAPL..." />
+        <input value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Summarize, rebalance, buy 1 NVDA, add SPY..." />
         <button className="icon-button" type="submit" title="Send"><Check size={16} /></button>
       </form>
       <div className="pending-list">

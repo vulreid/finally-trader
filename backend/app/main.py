@@ -22,6 +22,7 @@ from .repository import (
     update_settings,
     user_by_email,
     watchlist,
+    WRITE_LOCK,
 )
 from .schemas import (
     AssistantActionOut,
@@ -43,6 +44,7 @@ from .security import create_token, decode_token, get_current_user_id, hash_pass
 from .seed import ensure_user_defaults
 
 app = FastAPI(title="FiNALLY Trader API", version="0.1.0")
+API_WRITE_LOCK = asyncio.Lock()
 
 settings = get_settings()
 app.add_middleware(
@@ -105,22 +107,28 @@ async def workstation_payload(conn, user_id: int) -> dict:
     }
 
 
-async def stream_payload(conn, user_id: int) -> dict:
-    user_settings = settings_out(get_settings_row(conn, user_id))
+async def stream_payload(user_id: int) -> dict:
+    with db_session() as conn:
+        user_settings = settings_out(get_settings_row(conn, user_id))
+        rows = [
+            {"symbol": row["symbol"], "name": row["name"]}
+            for row in watchlist(conn)
+        ]
     quotes = []
-    for row in watchlist(conn):
+    for row in rows:
         quote = await quote_for(row["symbol"], row["name"], user_settings["data_provider"])
         change = quote["price"] - quote["previous_close"]
         quote["change"] = round(change, 2)
         quote["change_percent"] = round(change / quote["previous_close"] * 100, 2)
         quotes.append(quote)
-    return {
-        "settings": user_settings,
-        "quotes": quotes,
-        "portfolio": portfolio_out(conn, user_id),
-        "trades": list_trades(conn, user_id),
-        "pending_actions": pending_actions(conn, user_id),
-    }
+    with db_session() as conn:
+        return {
+            "settings": user_settings,
+            "quotes": quotes,
+            "portfolio": portfolio_out(conn, user_id),
+            "trades": list_trades(conn, user_id),
+            "pending_actions": pending_actions(conn, user_id),
+        }
 
 
 @app.get("/api/workstation", response_model=WorkstationOut)
@@ -136,8 +144,7 @@ async def workstation_stream(token: str) -> StreamingResponse:
 
     async def events():
         while True:
-            with db_session() as conn:
-                payload = await stream_payload(conn, user_id)
+            payload = await stream_payload(user_id)
             yield f"event: workstation\ndata: {json.dumps(payload)}\n\n"
             await asyncio.sleep(3)
 
@@ -177,55 +184,60 @@ def trades(user_id: int = Depends(get_current_user_id)) -> list[dict]:
 
 @app.post("/api/trades", response_model=TradeOut)
 async def create_trade(payload: TradeRequest, user_id: int = Depends(get_current_user_id)) -> dict:
-    with db_session() as conn:
-        user_settings = settings_out(get_settings_row(conn, user_id))
-        await refresh_quotes(conn, user_settings["data_provider"])
-        return execute_trade(conn, user_id, payload.symbol, payload.side, payload.quantity)
+    async with API_WRITE_LOCK:
+        with db_session() as conn:
+            user_settings = settings_out(get_settings_row(conn, user_id))
+            await refresh_quotes(conn, user_settings["data_provider"])
+            return execute_trade(conn, user_id, payload.symbol, payload.side, payload.quantity)
 
 
 @app.post("/api/watchlist")
 async def add_watchlist(payload: WatchlistRequest, user_id: int = Depends(get_current_user_id)) -> dict:
-    with db_session() as conn:
-        get_settings_row(conn, user_id)
-        row = add_watchlist_symbol(conn, payload.symbol, payload.name)
-        user_settings = settings_out(get_settings_row(conn, user_id))
-        await refresh_quotes(conn, user_settings["data_provider"])
-        return row
+    async with API_WRITE_LOCK:
+        with db_session() as conn:
+            get_settings_row(conn, user_id)
+            row = add_watchlist_symbol(conn, payload.symbol, payload.name)
+            user_settings = settings_out(get_settings_row(conn, user_id))
+            await refresh_quotes(conn, user_settings["data_provider"])
+            return row
 
 
 @app.post("/api/assistant", response_model=AssistantResponse)
 async def assistant(payload: AssistantRequest, user_id: int = Depends(get_current_user_id)) -> dict:
-    with db_session() as conn:
-        user_settings = settings_out(get_settings_row(conn, user_id))
-        await refresh_quotes(conn, user_settings["data_provider"])
-        conn.execute(
-            "INSERT INTO assistant_messages (user_id, role, content) VALUES (?, 'user', ?)",
-            (user_id, payload.message),
-        )
-        reply, actions, auto_executed = assistant_reply(
-            conn, user_id, payload.message, user_settings["assistant_auto_trade"]
-        )
-        conn.execute(
-            "INSERT INTO assistant_messages (user_id, role, content) VALUES (?, 'assistant', ?)",
-            (user_id, reply),
-        )
-        return {
-            "reply": reply,
-            "actions": actions,
-            "auto_executed": auto_executed,
-            "workstation": await workstation_payload(conn, user_id),
-        }
+    async with API_WRITE_LOCK:
+        with db_session() as conn:
+            user_settings = settings_out(get_settings_row(conn, user_id))
+            await refresh_quotes(conn, user_settings["data_provider"])
+            conn.execute(
+                "INSERT INTO assistant_messages (user_id, role, content) VALUES (?, 'user', ?)",
+                (user_id, payload.message),
+            )
+            reply, actions, auto_executed = await assistant_reply(
+                conn, user_id, payload.message, user_settings["assistant_auto_trade"]
+            )
+            conn.execute(
+                "INSERT INTO assistant_messages (user_id, role, content) VALUES (?, 'assistant', ?)",
+                (user_id, reply),
+            )
+            return {
+                "reply": reply,
+                "actions": actions,
+                "auto_executed": auto_executed,
+                "workstation": await workstation_payload(conn, user_id),
+            }
 
 
 @app.post("/api/assistant/actions/{action_id}/confirm", response_model=AssistantActionOut)
 async def confirm_assistant_action(action_id: int, user_id: int = Depends(get_current_user_id)) -> dict:
-    with db_session() as conn:
-        user_settings = settings_out(get_settings_row(conn, user_id))
-        await refresh_quotes(conn, user_settings["data_provider"])
-        return confirm_action(conn, user_id, action_id)
+    async with API_WRITE_LOCK:
+        with db_session() as conn:
+            user_settings = settings_out(get_settings_row(conn, user_id))
+            await refresh_quotes(conn, user_settings["data_provider"])
+            return confirm_action(conn, user_id, action_id)
 
 
 @app.delete("/api/assistant/actions/{action_id}", response_model=AssistantActionOut)
 def reject_assistant_action(action_id: int, user_id: int = Depends(get_current_user_id)) -> dict:
-    with db_session() as conn:
-        return reject_action(conn, user_id, action_id)
+    with WRITE_LOCK:
+        with db_session() as conn:
+            return reject_action(conn, user_id, action_id)
