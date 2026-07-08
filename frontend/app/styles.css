@@ -231,9 +231,35 @@ select {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: 1.1fr 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 31vw);
   gap: 12px;
   align-items: start;
+}
+
+.main-workspace,
+.side-rail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.side-rail {
+  align-self: stretch;
+}
+
+.market-row,
+.analytics-row {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.market-row {
+  grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.55fr);
+}
+
+.analytics-row {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
 }
 
 .panel,
@@ -258,10 +284,6 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.portfolio-panel {
-  grid-column: span 2;
 }
 
 .metric-grid {
@@ -300,6 +322,18 @@ small {
   display: grid;
   gap: 8px;
   margin-top: 10px;
+}
+
+.quote-list {
+  max-height: 456px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.trade-list {
+  max-height: 220px;
+  overflow: auto;
+  padding-right: 2px;
 }
 
 .watchlist-form {
@@ -389,7 +423,7 @@ small {
 
 .sparkline {
   width: 100%;
-  height: 170px;
+  height: 244px;
   background: #111816;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -402,12 +436,8 @@ small {
   vector-effect: non-scaling-stroke;
 }
 
-.pnl-panel {
-  grid-column: span 1;
-}
-
 .pnl-line {
-  height: 190px;
+  height: 238px;
 }
 
 .pnl-line polyline {
@@ -438,15 +468,16 @@ small {
 }
 
 .heatmap {
-  min-height: 190px;
+  min-height: 238px;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
 }
 
 .heat-tile {
   min-width: 88px;
-  min-height: 120px;
+  min-height: 108px;
   display: grid;
   align-content: center;
   gap: 6px;
@@ -463,13 +494,9 @@ small {
   background: #3a2020;
 }
 
-.assistant-panel {
-  grid-column: span 2;
-}
-
 .settings-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px;
+  grid-template-columns: 1fr;
   gap: 10px;
   margin: 10px 0;
 }
@@ -479,8 +506,12 @@ small {
 }
 
 .pending-action {
-  grid-template-columns: minmax(160px, 0.75fr) minmax(220px, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   padding: 10px;
+}
+
+.pending-action small {
+  grid-column: 1 / -1;
 }
 
 .pending-action div {
@@ -506,16 +537,21 @@ small {
 
 @media (max-width: 1100px) {
   .dashboard-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
   }
 
-  .portfolio-panel,
-  .assistant-panel {
-    grid-column: span 2;
+  .market-row,
+  .analytics-row {
+    grid-template-columns: 1fr;
   }
 
   .metric-grid {
     grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+
+  .quote-list,
+  .trade-list {
+    max-height: none;
   }
 }
 

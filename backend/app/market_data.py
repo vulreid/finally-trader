@@ -96,11 +96,15 @@ async def stooq_quote(symbol: str, name: str) -> dict | None:
     }
 
 
-async def polygon_quote(symbol: str, name: str) -> dict | None:
+async def polygon_quote(symbol: str, name: str, provider: str) -> dict | None:
     settings = get_settings()
-    api_key = settings.polygon_api_key or settings.massive_api_key
+    if provider == "massive":
+        api_key = settings.massive_api_key or settings.polygon_api_key
+    else:
+        api_key = settings.polygon_api_key or settings.massive_api_key
     if not api_key:
         return None
+    source = "massive" if api_key == settings.massive_api_key else "polygon"
     ticker = polygon_symbol(symbol)
     url = f"https://api.polygon.io/v2/aggs/ticker/{ticker}/prev"
     try:
@@ -126,7 +130,7 @@ async def polygon_quote(symbol: str, name: str) -> dict | None:
         "name": name,
         "price": round(price, 2),
         "previous_close": round(previous, 2),
-        "source": "polygon",
+        "source": source,
         "updated_at": datetime.now(UTC).isoformat(),
         "history": simulated_history(symbol, round(price, 2)),
     }
@@ -135,7 +139,7 @@ async def polygon_quote(symbol: str, name: str) -> dict | None:
 async def quote_for(symbol: str, name: str, provider: str) -> dict:
     provider = provider.lower()
     if provider in {"auto", "polygon", "massive"}:
-        quote = await polygon_quote(symbol, name)
+        quote = await polygon_quote(symbol, name, provider)
         if quote:
             return quote
     if provider in {"auto", "stooq"}:

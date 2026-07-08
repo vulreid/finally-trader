@@ -295,25 +295,33 @@ export default function App() {
 
       {workstation ? (
         <div className="dashboard-grid">
-          <PortfolioPanel workstation={workstation} />
-          <WatchlistPanel
-            quotes={workstation.quotes}
-            selected={selectedSymbol}
-            flashes={priceFlashes}
-            onSelect={setSelectedSymbol}
-            onAdd={handleAddWatchlist}
-          />
-          <ChartPanel quote={selectedQuote} />
-          <TradePanel quotes={workstation.quotes} selected={selectedSymbol} onTrade={handleTrade} />
-          <HeatmapPanel workstation={workstation} />
-          <PnlChart workstation={workstation} />
-          <AssistantPanel
-            workstation={workstation}
-            onSend={handleAssistant}
-            onAction={handleAction}
-            onSettings={handleSettings}
-          />
-          <TradesPanel workstation={workstation} />
+          <div className="main-workspace">
+            <PortfolioPanel workstation={workstation} />
+            <div className="market-row">
+              <ChartPanel quote={selectedQuote} />
+              <TradePanel quotes={workstation.quotes} selected={selectedSymbol} onTrade={handleTrade} />
+            </div>
+            <div className="analytics-row">
+              <HeatmapPanel workstation={workstation} />
+              <PnlChart workstation={workstation} />
+            </div>
+          </div>
+          <aside className="side-rail" aria-label="Trading assistant and market lists">
+            <AssistantPanel
+              workstation={workstation}
+              onSend={handleAssistant}
+              onAction={handleAction}
+              onSettings={handleSettings}
+            />
+            <WatchlistPanel
+              quotes={workstation.quotes}
+              selected={selectedSymbol}
+              flashes={priceFlashes}
+              onSelect={setSelectedSymbol}
+              onAdd={handleAddWatchlist}
+            />
+            <TradesPanel workstation={workstation} />
+          </aside>
         </div>
       ) : (
         <section className="empty-panel">
