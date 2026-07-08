@@ -1,0 +1,21 @@
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8200:8200"
+    environment:
+      - DATABASE_PATH=/app/data/finally.sqlite3
+      - MARKET_DATA_PROVIDER=auto
+    volumes:
+      - finally-data:/app/data
+  frontend:
+    build: ./frontend
+    ports:
+      - "3200:3200"
+    environment:
+      - NEXT_PUBLIC_API_BASE=http://localhost:8200
+    depends_on:
+      - backend
+
+volumes:
+  finally-data:
