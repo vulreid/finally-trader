@@ -6,6 +6,7 @@ import {
   Check,
   Loader2,
   LogOut,
+  Plus,
   RefreshCw,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -13,8 +14,9 @@ import {
   TrendingUp,
   X
 } from "lucide-react";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
+  createWatchlistSymbol,
   confirmAction,
   createTrade,
   fetchWorkstation,
@@ -22,7 +24,8 @@ import {
   rejectAction,
   sendAssistant,
   signup,
-  updateSettings
+  updateSettings,
+  workstationStreamUrl
 } from "./api";
 import type { AssistantAction, AuthResponse, Quote, Workstation } from "./types";
 
@@ -46,6 +49,8 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [authError, setAuthError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [priceFlashes, setPriceFlashes] = useState<Record<string, "up" | "down">>({});
+  const lastPrices = useRef<Record<string, number>>({});
 
   useEffect(() => {
     const storedToken = window.localStorage.getItem(TOKEN_KEY);
@@ -61,12 +66,36 @@ export default function App() {
     void refresh(token);
   }, [token]);
 
+  useEffect(() => {
+    if (!token) return;
+    const stream = new EventSource(workstationStreamUrl(token));
+    stream.addEventListener("workstation", (event) => {
+      const next = JSON.parse((event as MessageEvent).data) as Workstation;
+      const flashes: Record<string, "up" | "down"> = {};
+      for (const quote of next.quotes) {
+        const previous = lastPrices.current[quote.symbol];
+        if (previous !== undefined && quote.price !== previous) {
+          flashes[quote.symbol] = quote.price > previous ? "up" : "down";
+        }
+        lastPrices.current[quote.symbol] = quote.price;
+      }
+      setPriceFlashes(flashes);
+      setWorkstation(next);
+      setSelectedSymbol((current) => next.quotes.find((quote) => quote.symbol === current)?.symbol ?? next.quotes[0]?.symbol ?? "AAPL");
+    });
+    stream.onerror = () => {
+      setNotice("Live stream disconnected; manual refresh is still available.");
+    };
+    return () => stream.close();
+  }, [token]);
+
   async function refresh(authToken = token) {
     if (!authToken) return;
     setLoading(true);
     try {
       const next = await fetchWorkstation(authToken);
       setWorkstation(next);
+      lastPrices.current = Object.fromEntries(next.quotes.map((quote) => [quote.symbol, quote.price]));
       setSelectedSymbol((current) => next.quotes.find((quote) => quote.symbol === current)?.symbol ?? next.quotes[0]?.symbol ?? "AAPL");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not load workstation.");
@@ -124,6 +153,26 @@ export default function App() {
       setNotice(`${side === "buy" ? "Bought" : "Sold"} ${number(quantity)} ${symbol}.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Trade failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleAddWatchlist(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token) return;
+    const form = new FormData(event.currentTarget);
+    const symbol = String(form.get("symbol") ?? "").trim().toUpperCase();
+    if (!symbol) return;
+    setLoading(true);
+    try {
+      await createWatchlistSymbol(token, symbol);
+      await refresh();
+      setSelectedSymbol(symbol);
+      setNotice(`${symbol} added to the watchlist.`);
+      event.currentTarget.reset();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not add ticker.");
     } finally {
       setLoading(false);
     }
@@ -230,6 +279,7 @@ export default function App() {
         </div>
         <div className="topbar-actions">
           <span className="risk-note"><ShieldCheck size={14} /> Simulated trading only</span>
+          <span className="stream-note"><Activity size={14} /> Live SSE</span>
           {loading && <Loader2 className="spin" size={18} />}
           <button className="icon-button" onClick={() => void refresh()} title="Refresh quotes">
             <RefreshCw size={18} />
@@ -245,10 +295,17 @@ export default function App() {
       {workstation ? (
         <div className="dashboard-grid">
           <PortfolioPanel workstation={workstation} />
-          <WatchlistPanel quotes={workstation.quotes} selected={selectedSymbol} onSelect={setSelectedSymbol} />
+          <WatchlistPanel
+            quotes={workstation.quotes}
+            selected={selectedSymbol}
+            flashes={priceFlashes}
+            onSelect={setSelectedSymbol}
+            onAdd={handleAddWatchlist}
+          />
           <ChartPanel quote={selectedQuote} />
           <TradePanel quotes={workstation.quotes} selected={selectedSymbol} onTrade={handleTrade} />
           <HeatmapPanel workstation={workstation} />
+          <PnlChart workstation={workstation} />
           <AssistantPanel
             workstation={workstation}
             onSend={handleAssistant}
@@ -297,13 +354,33 @@ function Metric({ label, value, tone }: { label: string; value: string; tone?: s
   );
 }
 
-function WatchlistPanel({ quotes, selected, onSelect }: { quotes: Quote[]; selected: string; onSelect: (symbol: string) => void }) {
+function WatchlistPanel({
+  quotes,
+  selected,
+  flashes,
+  onSelect,
+  onAdd
+}: {
+  quotes: Quote[];
+  selected: string;
+  flashes: Record<string, "up" | "down">;
+  onSelect: (symbol: string) => void;
+  onAdd: (event: FormEvent<HTMLFormElement>) => void;
+}) {
   return (
     <section className="panel watchlist-panel">
       <div className="panel-title">Watchlist</div>
+      <form className="watchlist-form" onSubmit={onAdd}>
+        <input name="symbol" placeholder="Add ticker" maxLength={8} />
+        <button className="icon-button" type="submit" title="Add ticker"><Plus size={16} /></button>
+      </form>
       <div className="quote-list">
         {quotes.map((quote) => (
-          <button key={quote.symbol} className={`quote-row ${selected === quote.symbol ? "active" : ""}`} onClick={() => onSelect(quote.symbol)}>
+          <button
+            key={quote.symbol}
+            className={`quote-row ${selected === quote.symbol ? "active" : ""} ${flashes[quote.symbol] ? `flash-${flashes[quote.symbol]}` : ""}`}
+            onClick={() => onSelect(quote.symbol)}
+          >
             <span>
               <strong>{quote.symbol}</strong>
               <small>{quote.name}</small>
@@ -341,6 +418,43 @@ function ChartPanel({ quote }: { quote?: Quote }) {
         <span className={quote.change >= 0 ? "positive" : "negative"}>{money(quote.change)} / {quote.change_percent.toFixed(2)}%</span>
       </div>
       <svg viewBox="0 0 100 48" preserveAspectRatio="none" className="sparkline">
+        <polyline points={points} />
+      </svg>
+    </section>
+  );
+}
+
+function PnlChart({ workstation }: { workstation: Workstation }) {
+  const values = useMemo(() => {
+    const quotes = new Map(workstation.quotes.map((quote) => [quote.symbol, quote]));
+    const length = Math.max(...workstation.quotes.map((quote) => quote.history.length), 1);
+    return Array.from({ length }, (_item, index) => {
+      const holdingsValue = workstation.portfolio.holdings.reduce((sum, holding) => {
+        const quote = quotes.get(holding.symbol);
+        const price = quote?.history[index] ?? holding.price;
+        return sum + holding.quantity * price;
+      }, 0);
+      return workstation.portfolio.cash + holdingsValue - workstation.portfolio.initial_cash;
+    });
+  }, [workstation]);
+  const min = Math.min(...values, 0);
+  const max = Math.max(...values, 1);
+  const points = values
+    .map((value, index) => {
+      const x = (index / Math.max(values.length - 1, 1)) * 100;
+      const y = 42 - ((value - min) / Math.max(max - min, 1)) * 34;
+      return `${x},${y}`;
+    })
+    .join(" ");
+  return (
+    <section className="panel pnl-panel">
+      <div className="panel-title">
+        <span>Portfolio P&L</span>
+        <span className={workstation.portfolio.total_pl >= 0 ? "positive" : "negative"}>
+          {money(workstation.portfolio.total_pl)}
+        </span>
+      </div>
+      <svg viewBox="0 0 100 48" preserveAspectRatio="none" className="sparkline pnl-line">
         <polyline points={points} />
       </svg>
     </section>
@@ -443,7 +557,11 @@ function AssistantPanel({
         {pending.length === 0 && <p className="muted">No pending assistant actions.</p>}
         {pending.map((action) => (
           <div className="pending-action" key={action.id}>
-            <span>{action.side} {action.quantity} {action.symbol}</span>
+            <span>
+              {action.action_type === "watchlist_add"
+                ? `ADD ${action.symbol}`
+                : `${action.side} ${action.quantity} ${action.symbol}`}
+            </span>
             <small>{action.rationale}</small>
             <div>
               <button className="icon-button confirm" onClick={() => void onAction(action, true)} title="Confirm"><Check size={15} /></button>

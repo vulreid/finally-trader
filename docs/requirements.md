@@ -19,17 +19,24 @@ Build a polished local-first AI trading workstation inspired by Week 3 of the co
 - Sign in/sign up.
 - Seed demo user.
 - Watchlist with large-cap symbols.
+- Watchlist management by manual ticker entry and assistant action.
 - Quote endpoint with source indicator.
+- Live price stream via Server-Sent Events.
+- Green/red flash animation when streamed prices move.
 - Portfolio account with cash balance.
+- Default simulated cash balance of $10,000.
 - Holdings, market values, allocation weights, unrealized P&L.
 - Buy and sell simulated trades.
+- Market-order instant fills.
 - Trade history.
 - Portfolio heat map.
+- Portfolio P&L chart.
 - Price sparkline-style history.
 - Assistant chat:
   - summarizes portfolio;
   - answers simple allocation questions;
   - proposes buy/sell actions from user text;
+  - proposes watchlist additions from user text;
   - applies actions only after confirmation unless auto-execution is enabled.
 - Settings:
   - assistant auto-trade toggle;

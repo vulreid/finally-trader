@@ -195,12 +195,20 @@ select {
   gap: 10px;
 }
 
-.risk-note {
+.risk-note,
+.stream-note {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--warning);
   font-size: 13px;
+}
+
+.risk-note {
+  color: var(--warning);
+}
+
+.stream-note {
+  color: var(--accent);
 }
 
 .notice,
@@ -294,6 +302,13 @@ small {
   margin-top: 10px;
 }
 
+.watchlist-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .quote-row,
 .trade-row,
 .pending-action {
@@ -314,6 +329,34 @@ small {
 
 .quote-row.active {
   border-color: var(--accent);
+}
+
+.quote-row.flash-up {
+  animation: flashUp 1.4s ease-out;
+}
+
+.quote-row.flash-down {
+  animation: flashDown 1.4s ease-out;
+}
+
+@keyframes flashUp {
+  0% {
+    background: rgba(103, 197, 143, 0.32);
+    border-color: var(--accent);
+  }
+  100% {
+    background: var(--panel-2);
+  }
+}
+
+@keyframes flashDown {
+  0% {
+    background: rgba(255, 123, 114, 0.3);
+    border-color: var(--danger);
+  }
+  100% {
+    background: var(--panel-2);
+  }
 }
 
 .quote-row small,
@@ -357,6 +400,18 @@ small {
   stroke: var(--accent);
   stroke-width: 2.2;
   vector-effect: non-scaling-stroke;
+}
+
+.pnl-panel {
+  grid-column: span 1;
+}
+
+.pnl-line {
+  height: 190px;
+}
+
+.pnl-line polyline {
+  stroke: var(--accent-2);
 }
 
 .side-toggle {

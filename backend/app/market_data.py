@@ -30,8 +30,8 @@ def stooq_symbol(symbol: str) -> str:
 def simulated_quote(symbol: str, name: str) -> dict:
     base = BASE_PRICES.get(symbol, 100.0)
     seed = sum(ord(char) for char in symbol)
-    minute_bucket = int(datetime.now(UTC).timestamp() // 60)
-    wave = math.sin((minute_bucket + seed) / 17) * 0.018
+    tick_bucket = int(datetime.now(UTC).timestamp() // 3)
+    wave = math.sin((tick_bucket + seed) / 17) * 0.018
     drift = ((seed % 11) - 5) * 0.001
     price = round(base * (1 + wave + drift), 2)
     previous = round(base * (1 - drift), 2)

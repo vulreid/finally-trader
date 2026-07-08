@@ -42,7 +42,7 @@ def test_workstation_seeded() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert len(payload["quotes"]) >= 10
-    assert payload["portfolio"]["cash"] == 100000
+    assert payload["portfolio"]["cash"] == 10000
     assert payload["settings"]["assistant_auto_trade"] is False
 
 
@@ -54,7 +54,15 @@ def test_buy_trade_updates_portfolio() -> None:
     workstation = client.get("/api/workstation", headers=headers).json()
     holding = next(item for item in workstation["portfolio"]["holdings"] if item["symbol"] == "AAPL")
     assert holding["quantity"] >= 2
-    assert workstation["portfolio"]["cash"] < 100000
+    assert workstation["portfolio"]["cash"] < 10000
+
+
+def test_watchlist_can_add_symbol() -> None:
+    headers = auth_headers()
+    response = client.post("/api/watchlist", headers=headers, json={"symbol": "SPY"})
+    assert response.status_code == 200
+    workstation = client.get("/api/workstation", headers=headers).json()
+    assert any(quote["symbol"] == "SPY" for quote in workstation["quotes"])
 
 
 def test_assistant_requires_confirmation_by_default() -> None:
@@ -69,6 +77,19 @@ def test_assistant_requires_confirmation_by_default() -> None:
     confirmed = client.post(f"/api/assistant/actions/{action_id}/confirm", headers=headers)
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "applied"
+
+
+def test_assistant_can_add_watchlist_symbol() -> None:
+    headers = auth_headers()
+    response = client.post("/api/assistant", headers=headers, json={"message": "add V to the watchlist"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["actions"][0]["action_type"] == "watchlist_add"
+    action_id = payload["actions"][0]["id"]
+    confirmed = client.post(f"/api/assistant/actions/{action_id}/confirm", headers=headers)
+    assert confirmed.status_code == 200
+    workstation = client.get("/api/workstation", headers=headers).json()
+    assert any(quote["symbol"] == "V" for quote in workstation["quotes"])
 
 
 def test_auto_trade_setting_executes_assistant_trade() -> None:

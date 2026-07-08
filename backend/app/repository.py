@@ -3,7 +3,7 @@ import sqlite3
 from fastapi import HTTPException, status
 
 from .market_data import quote_for
-from .seed import ensure_user_defaults
+from .seed import SYMBOL_NAMES, ensure_user_defaults
 
 
 def user_by_email(conn: sqlite3.Connection, email: str) -> sqlite3.Row | None:
@@ -23,7 +23,6 @@ def settings_out(row: sqlite3.Row) -> dict:
 
 
 def get_settings_row(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row:
-    ensure_user_defaults(conn, user_id)
     row = conn.execute("SELECT * FROM settings WHERE user_id = ?", (user_id,)).fetchone()
     assert row is not None
     return row
@@ -57,6 +56,27 @@ def watchlist(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM watchlist_symbols ORDER BY sort_order").fetchall()
 
 
+def symbol_name(symbol: str) -> str:
+    symbol = symbol.upper()
+    return SYMBOL_NAMES.get(symbol, symbol)
+
+
+def add_watchlist_symbol(conn: sqlite3.Connection, symbol: str, name: str | None = None) -> dict:
+    symbol = symbol.upper().strip()
+    if not symbol or not symbol.replace(".", "").isalnum() or len(symbol) > 8:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid symbol")
+    next_order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM watchlist_symbols").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO watchlist_symbols (symbol, name, sort_order)
+        VALUES (?, ?, ?)
+        ON CONFLICT(symbol) DO UPDATE SET name = excluded.name
+        """,
+        (symbol, name or symbol_name(symbol), next_order),
+    )
+    return {"symbol": symbol, "name": name or symbol_name(symbol)}
+
+
 async def refresh_quotes(conn: sqlite3.Connection, provider: str) -> list[dict]:
     quotes = []
     for row in watchlist(conn):
@@ -81,7 +101,6 @@ async def refresh_quotes(conn: sqlite3.Connection, provider: str) -> list[dict]:
 
 
 def account_row(conn: sqlite3.Connection, user_id: int) -> sqlite3.Row:
-    ensure_user_defaults(conn, user_id)
     row = conn.execute("SELECT * FROM portfolio_accounts WHERE user_id = ?", (user_id,)).fetchone()
     assert row is not None
     return row

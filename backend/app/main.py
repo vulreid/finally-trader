@@ -1,13 +1,17 @@
+import asyncio
+import json
 import sqlite3
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from .assistant import assistant_reply, confirm_action, reject_action
 from .config import get_settings
 from .database import db_session, init_db
 from .repository import (
     account_row,
+    add_watchlist_symbol,
     execute_trade,
     get_settings_row,
     list_trades,
@@ -17,6 +21,7 @@ from .repository import (
     settings_out,
     update_settings,
     user_by_email,
+    watchlist,
 )
 from .schemas import (
     AssistantActionOut,
@@ -30,9 +35,11 @@ from .schemas import (
     SettingsUpdate,
     TradeOut,
     TradeRequest,
+    WatchlistRequest,
     WorkstationOut,
 )
-from .security import create_token, get_current_user_id, hash_password, verify_password
+from .market_data import quote_for
+from .security import create_token, decode_token, get_current_user_id, hash_password, verify_password
 from .seed import ensure_user_defaults
 
 app = FastAPI(title="FiNALLY Trader API", version="0.1.0")
@@ -98,11 +105,43 @@ async def workstation_payload(conn, user_id: int) -> dict:
     }
 
 
+async def stream_payload(conn, user_id: int) -> dict:
+    user_settings = settings_out(get_settings_row(conn, user_id))
+    quotes = []
+    for row in watchlist(conn):
+        quote = await quote_for(row["symbol"], row["name"], user_settings["data_provider"])
+        change = quote["price"] - quote["previous_close"]
+        quote["change"] = round(change, 2)
+        quote["change_percent"] = round(change / quote["previous_close"] * 100, 2)
+        quotes.append(quote)
+    return {
+        "settings": user_settings,
+        "quotes": quotes,
+        "portfolio": portfolio_out(conn, user_id),
+        "trades": list_trades(conn, user_id),
+        "pending_actions": pending_actions(conn, user_id),
+    }
+
+
 @app.get("/api/workstation", response_model=WorkstationOut)
 async def workstation(user_id: int = Depends(get_current_user_id)) -> dict:
     with db_session() as conn:
         account_row(conn, user_id)
         return await workstation_payload(conn, user_id)
+
+
+@app.get("/api/workstation/stream")
+async def workstation_stream(token: str) -> StreamingResponse:
+    user_id = int(decode_token(token)["sub"])
+
+    async def events():
+        while True:
+            with db_session() as conn:
+                payload = await stream_payload(conn, user_id)
+            yield f"event: workstation\ndata: {json.dumps(payload)}\n\n"
+            await asyncio.sleep(3)
+
+    return StreamingResponse(events(), media_type="text/event-stream")
 
 
 @app.get("/api/quotes", response_model=list[QuoteOut])
@@ -142,6 +181,16 @@ async def create_trade(payload: TradeRequest, user_id: int = Depends(get_current
         user_settings = settings_out(get_settings_row(conn, user_id))
         await refresh_quotes(conn, user_settings["data_provider"])
         return execute_trade(conn, user_id, payload.symbol, payload.side, payload.quantity)
+
+
+@app.post("/api/watchlist")
+async def add_watchlist(payload: WatchlistRequest, user_id: int = Depends(get_current_user_id)) -> dict:
+    with db_session() as conn:
+        get_settings_row(conn, user_id)
+        row = add_watchlist_symbol(conn, payload.symbol, payload.name)
+        user_settings = settings_out(get_settings_row(conn, user_id))
+        await refresh_quotes(conn, user_settings["data_provider"])
+        return row
 
 
 @app.post("/api/assistant", response_model=AssistantResponse)

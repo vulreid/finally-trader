@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS settings (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     assistant_auto_trade INTEGER NOT NULL DEFAULT 0,
     data_provider TEXT NOT NULL DEFAULT 'auto',
-    starting_cash REAL NOT NULL DEFAULT 100000,
+    starting_cash REAL NOT NULL DEFAULT 10000,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -97,6 +97,8 @@ def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(settings.database_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 5000")
     return conn
 
 

@@ -52,6 +52,13 @@ export function createTrade(token: string, symbol: string, side: string, quantit
   });
 }
 
+export function createWatchlistSymbol(token: string, symbol: string, name?: string) {
+  return request<{ symbol: string; name: string }>("/api/watchlist", token, {
+    method: "POST",
+    body: JSON.stringify({ symbol, name })
+  });
+}
+
 export function sendAssistant(token: string, message: string) {
   return request<AssistantResponse>("/api/assistant", token, {
     method: "POST",
@@ -65,4 +72,8 @@ export function confirmAction(token: string, actionId: number) {
 
 export function rejectAction(token: string, actionId: number) {
   return request(`/api/assistant/actions/${actionId}`, token, { method: "DELETE" });
+}
+
+export function workstationStreamUrl(token: string) {
+  return `${API_BASE}/api/workstation/stream?token=${encodeURIComponent(token)}`;
 }

@@ -65,6 +65,11 @@ class TradeRequest(BaseModel):
     quantity: float = Field(gt=0)
 
 
+class WatchlistRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=8)
+    name: str | None = None
+
+
 class TradeOut(BaseModel):
     id: int
     symbol: str
