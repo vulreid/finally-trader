@@ -120,6 +120,8 @@ If no paid/provider key is available, the app remains usable:
 2. It falls back to public Stooq quotes where available.
 3. It finally falls back to deterministic simulated ticks so the UI, SSE stream, flash animations, trades, and tests continue to work offline.
 
+Provider calls are cached and throttled because free/default Massive or Polygon keys can be rate-limited quickly by a streaming watchlist. If the provider returns `429`, the UI shows a provider fallback source such as `massive-fallback` while the backend waits before trying the provider again.
+
 ## Assistant Behavior
 
 The assistant endpoint returns natural-language replies plus structured actions. The backend validates actions before storing or executing them.
